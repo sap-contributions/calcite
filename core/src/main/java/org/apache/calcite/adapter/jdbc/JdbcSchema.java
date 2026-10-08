@@ -16,6 +16,10 @@
  */
 package org.apache.calcite.adapter.jdbc;
 
+import com.google.common.base.Suppliers;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.function.Supplier;
 import org.apache.calcite.avatica.AvaticaUtils;
 import org.apache.calcite.avatica.MetaImpl;
 import org.apache.calcite.avatica.SqlType;
@@ -90,6 +94,7 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
   final JdbcConvention convention;
   private final LazyReference<Lookup<Table>> tables = new LazyReference<>();
   private final Lookup<JdbcSchema> subSchemas = Lookup.empty();
+  private final Supplier<String[]> tableTypes = Suppliers.memoize(this::tableTypes);
 
   @Experimental
   public static final ThreadLocal<@Nullable Foo> THREAD_METADATA = new ThreadLocal<>();
@@ -261,7 +266,7 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
       connection = dataSource.getConnection();
       final DatabaseMetaData metaData = connection.getMetaData();
       resultSet =
-          metaData.getTables(catalogSchema.left, catalogSchema.right, tableNamePattern, null);
+          metaData.getTables(catalogSchema.left, catalogSchema.right, tableNamePattern, tableTypes.get());
       tableDefs = asStream(connection, resultSet)
           .map(JdbcSchema::metaDataMapper);
     } catch (SQLException e) {
@@ -533,6 +538,22 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
     return null;
   }
 
+  private String[] tableTypes() {
+      try ( Connection con = dataSource.getConnection()) {
+          ArrayList<String> tableTypes = new ArrayList<>();
+          try ( ResultSet rs = con.getMetaData().getTableTypes()) {
+              while (rs.next()) {
+                  String type = rs.getString(1);
+                  if ( !(type.toUpperCase().contains("INDEX") || type.toUpperCase().contains("SEQUENCE"))) {
+                      tableTypes.add(rs.getString(1));
+                  }
+              }
+          }
+          return tableTypes.toArray(new String[0]);
+      } catch ( SQLException exc ) {
+          return null;
+      }
+  }
 
   private static void close(
       @Nullable Connection connection,
