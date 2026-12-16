@@ -1486,6 +1486,21 @@ public abstract class EnumerableDefaults {
     }
   }
 
+   private static <TInner, TKey> Function1<TInner, TKey> countingKeySelector(
+      Function1<TInner, TKey> keySelector) {
+    return new Function1<TInner, TKey>() {
+      private long rowCount;
+
+      @Override public TKey apply(TInner row) {
+        rowCount++;
+        if (rowCount % 100 == 0) {
+          Hooks.notifyHashJoinRowCount(rowCount);
+        }
+        return keySelector.apply(row);
+      }
+    };
+  }
+
   /** Implementation of join that builds the right input and probes with the
    * left. */
   private static <TSource, TInner, TKey, TResult> Enumerable<TResult> hashEquiJoin_(
@@ -1498,10 +1513,12 @@ public abstract class EnumerableDefaults {
       final boolean generateNullsOnRight) {
     return new AbstractEnumerable<TResult>() {
       @Override public Enumerator<TResult> enumerator() {
+        final Function1<TInner, TKey> countingInnerKeySelector =
+            countingKeySelector(innerKeySelector);
         final Lookup<TKey, TInner> innerLookup =
             comparer == null
-                ? inner.toLookup(innerKeySelector)
-                : inner.toLookup(innerKeySelector, comparer);
+                ? inner.toLookup(countingInnerKeySelector)
+                : inner.toLookup(countingInnerKeySelector, comparer);
 
         return new Enumerator<TResult>() {
           Enumerator<TSource> outers = outer.enumerator();
@@ -1601,11 +1618,13 @@ public abstract class EnumerableDefaults {
             ? Linq4j.asEnumerable(inner.toList())
             : inner;
 
+        final Function1<TInner, TKey> countingInnerKeySelector =
+            countingKeySelector(innerKeySelector);
         final Lookup<TKey, TInner> innerLookup =
             comparer == null
-                ? innerToLookUp.toLookup(innerKeySelector)
+                ? innerToLookUp.toLookup(countingInnerKeySelector)
                 : innerToLookUp
-                    .toLookup(innerKeySelector, comparer);
+                    .toLookup(countingInnerKeySelector, comparer);
 
         return new Enumerator<TResult>() {
           Enumerator<TSource> outers = outer.enumerator();
