@@ -301,8 +301,9 @@ public class JdbcToEnumerableConverter
     default:
       break;
     }
-    Expression source = dialect.resultSetGet(sqlTypeName,resultSet_,Expressions.constant(i + 1));
-    if ( source == null) {
+    Expression source =
+        dialect.resultSetGet(sqlTypeName, resultSet_, Expressions.constant(i + 1));
+    if (source == null) {
       switch (sqlTypeName) {
       case DATE:
       case TIME:

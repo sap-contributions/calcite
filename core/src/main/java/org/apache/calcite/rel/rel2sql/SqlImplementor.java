@@ -28,7 +28,13 @@ import org.apache.calcite.rel.RelCollation;
 import org.apache.calcite.rel.RelFieldCollation;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.SingleRel;
-import org.apache.calcite.rel.core.*;
+import org.apache.calcite.rel.core.Aggregate;
+import org.apache.calcite.rel.core.AggregateCall;
+import org.apache.calcite.rel.core.CorrelationId;
+import org.apache.calcite.rel.core.JoinRelType;
+import org.apache.calcite.rel.core.Project;
+import org.apache.calcite.rel.core.Sort;
+import org.apache.calcite.rel.core.Window;
 import org.apache.calcite.rel.rules.AggregateProjectConstantToDummyJoinRule;
 import org.apache.calcite.rel.rules.CoreRules;
 import org.apache.calcite.rel.rules.FullToLeftAndRightJoinRule;
@@ -36,7 +42,32 @@ import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.rel.type.RelDataTypeSystemImpl;
-import org.apache.calcite.rex.*;
+import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexCorrelVariable;
+import org.apache.calcite.rex.RexDynamicParam;
+import org.apache.calcite.rex.RexFieldAccess;
+import org.apache.calcite.rex.RexFieldCollation;
+import org.apache.calcite.rex.RexInputRef;
+import org.apache.calcite.rex.RexLambda;
+import org.apache.calcite.rex.RexLambdaRef;
+import org.apache.calcite.rex.RexLiteral;
+import org.apache.calcite.rex.RexLocalRef;
+import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.rex.RexNodeAndFieldIndex;
+import org.apache.calcite.rex.RexOver;
+import org.apache.calcite.rex.RexPatternFieldRef;
+import org.apache.calcite.rex.RexProgram;
+import org.apache.calcite.rex.RexRangeRef;
+import org.apache.calcite.rex.RexShuttle;
+import org.apache.calcite.rex.RexSubQuery;
+import org.apache.calcite.rex.RexTableInputRef;
+import org.apache.calcite.rex.RexUnknownAs;
+import org.apache.calcite.rex.RexUtil;
+import org.apache.calcite.rex.RexVisitor;
+import org.apache.calcite.rex.RexWindow;
+import org.apache.calcite.rex.RexWindowBound;
+import org.apache.calcite.rex.RexWindowExclusion;
 import org.apache.calcite.sql.JoinType;
 import org.apache.calcite.sql.SqlAggFunction;
 import org.apache.calcite.sql.SqlBasicCall;
@@ -631,7 +662,7 @@ public abstract class SqlImplementor {
 
     public abstract SqlNode field(int ordinal, Clause clause);
 
-    public  SqlNode field(int ordinal){
+    public SqlNode field(int ordinal) {
       return field(ordinal, Clause.SELECT);
     }
 
@@ -1734,7 +1765,7 @@ public abstract class SqlImplementor {
       if (ordinal < leftContext.fieldCount) {
         return leftContext.field(ordinal);
       } else {
-        return rightContext.field(ordinal - leftContext.fieldCount,clause);
+        return rightContext.field(ordinal - leftContext.fieldCount, clause);
       }
     }
 
@@ -1842,7 +1873,8 @@ public abstract class SqlImplementor {
      * @param selectList The list of expressions in a SELECT clause.
      */
     SelectListContext(
-        SqlDialect dialect, int fieldCount, boolean aliasRef, SqlNodeList selectList, boolean isCalcView) {
+        SqlDialect dialect, int fieldCount, boolean aliasRef, SqlNodeList selectList,
+        boolean isCalcView) {
       super(dialect, fieldCount);
       this.aliasRef = aliasRef;
       this.selectList = selectList;
@@ -1855,7 +1887,7 @@ public abstract class SqlImplementor {
       case AS:
         final SqlCall asCall = (SqlCall) selectItem;
         SqlNode alias = asCall.operand(1);
-        if ((aliasRef && !SqlUtil.isGeneratedAlias(((SqlIdentifier) alias).getSimple()))) {
+        if (aliasRef && !SqlUtil.isGeneratedAlias(((SqlIdentifier) alias).getSimple())) {
           // For BigQuery, given the query
           //   SELECT SUM(x) AS x FROM t HAVING(SUM(t.x) > 0)
           // we can generate
@@ -2009,8 +2041,8 @@ public abstract class SqlImplementor {
       if (!selectList.equals(SqlNodeList.SINGLETON_STAR)) {
         final boolean aliasRef = expectedClauses.contains(Clause.HAVING)
             && dialect.getConformance().isHavingAlias();
-        newContext = selectListContext(selectList, aliasRef,RelOptUtil.hasCalcViewHint(rel));
-     } else {
+        newContext = selectListContext(selectList, aliasRef, RelOptUtil.hasCalcViewHint(rel));
+      } else {
         boolean qualified =
             !dialect.hasImplicitTableAlias() || aliases.size() > 1;
         // basically, we did a subSelect() since needNew is set and neededAlias is not null
@@ -2066,7 +2098,7 @@ public abstract class SqlImplementor {
         }
       }
       if (rel instanceof Project && !dialect.supportsGroupedColumnsInCalculations()) {
-        Project project = ((Project) rel);
+        Project project = (Project) rel;
         ImmutableBitSet groupSet = getGroupSet(project.getInput());
         for (RexNode rex : project.getProjects()) {
           if (rex instanceof RexCall) {
@@ -2149,14 +2181,15 @@ public abstract class SqlImplementor {
           return true;
         }
 
-        if ( agg.getInput() instanceof Project) {
+        if (agg.getInput() instanceof Project) {
           final Project project = (Project) agg.getInput();
           boolean hasDynamicParamInGroupBy = false;
           final DynamicParamVisitor finder = new DynamicParamVisitor();
           for (int group : agg.getGroupSet()) {
-            hasDynamicParamInGroupBy = hasDynamicParamInGroupBy || project.getProjects().get(group).accept(finder);
+            hasDynamicParamInGroupBy = hasDynamicParamInGroupBy
+                || project.getProjects().get(group).accept(finder);
           }
-          if ( hasDynamicParamInGroupBy) {
+          if (hasDynamicParamInGroupBy) {
             return true;
           }
         }
@@ -2549,8 +2582,10 @@ public abstract class SqlImplementor {
               ignoreClauses, ImmutableSet.copyOf(expectedClauses), expectedRel, false);
     }
 
+    /** Visitor that finds out whether an expression contains a dynamic
+     * parameter. */
     private class DynamicParamVisitor implements RexVisitor<Boolean> {
-      public DynamicParamVisitor() {
+      DynamicParamVisitor() {
       }
 
       @Override public Boolean visitInputRef(RexInputRef inputRef) {
@@ -2568,28 +2603,30 @@ public abstract class SqlImplementor {
       @Override public Boolean visitDynamicParam(RexDynamicParam dynamicParam) {
         return true;
       }
-      @Override public Boolean visitOver(RexOver over){
+      @Override public Boolean visitOver(RexOver over) {
         return false;
       }
       @Override public Boolean visitCall(RexCall call) {
         for (RexNode operand : call.operands) {
-          if (operand.accept(this)) return true;
+          if (operand.accept(this)) {
+            return true;
+          }
         }
         return false;
       }
-      @Override public Boolean visitRangeRef(RexRangeRef rangeRef){
+      @Override public Boolean visitRangeRef(RexRangeRef rangeRef) {
         return false;
       }
-      @Override public Boolean visitFieldAccess(RexFieldAccess fieldAccess){
+      @Override public Boolean visitFieldAccess(RexFieldAccess fieldAccess) {
         return false;
       }
-      @Override public Boolean visitSubQuery(RexSubQuery subQuery){
+      @Override public Boolean visitSubQuery(RexSubQuery subQuery) {
         return false;
       }
-      @Override public Boolean visitTableInputRef(RexTableInputRef fieldRef){
+      @Override public Boolean visitTableInputRef(RexTableInputRef fieldRef) {
         return false;
       }
-      @Override public Boolean visitPatternFieldRef(RexPatternFieldRef fieldRef){
+      @Override public Boolean visitPatternFieldRef(RexPatternFieldRef fieldRef) {
         return false;
       }
 

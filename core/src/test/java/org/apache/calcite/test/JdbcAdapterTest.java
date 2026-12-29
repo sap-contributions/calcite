@@ -146,10 +146,8 @@ class JdbcAdapterTest {
     CalciteAssert.model(FoodmartSchema.FOODMART_MODEL)
         .query("select * from \"sales_fact_1997\" limit 10 offset 20")
         .explainContains("PLAN=JdbcToEnumerableConverter\n"
-  +
-            "  JdbcSort(offset=[20], fetch=[10])\n"
-  +
-            "    JdbcTableScan(table=[[foodmart, sales_fact_1997]])")
+            + "  JdbcSort(offset=[20], fetch=[10])\n"
+            + "    JdbcTableScan(table=[[foodmart, sales_fact_1997]])")
         .runs();
   }
 
@@ -1836,21 +1834,18 @@ class JdbcAdapterTest {
   @Test void testAmbiguousColumn() {
     CalciteAssert.model(JdbcTest.FOODMART_SCOTT_MODEL)
         .query("select\n"
-  +
-            "                  \"store_id\" \"latest_id\",\n"
-  +
-            "                  max(\"store_type\") \"latest_store_type\"\n"
-  +
-            "                from\n"
-  +
-            "                  ( SELECT \"store_id\",\"store_type\" FROM \"foodmart\".\"store\") \n"
-  +
-            "                group by\n"
-  +
-            "                  \"store_id\"")
+            + "                  \"store_id\" \"latest_id\",\n"
+            + "                  max(\"store_type\") \"latest_store_type\"\n"
+            + "                from\n"
+            + "                  ( SELECT \"store_id\",\"store_type\" FROM \"foodmart\".\"store\") \n"
+            + "                group by\n"
+            + "                  \"store_id\"")
         .runs()
         .enable(CalciteAssert.DB == CalciteAssert.DatabaseInstance.HSQLDB)
-        .planHasSql("SELECT \"store_id\" AS \"latest_id\", MAX(\"store_type\") AS \"latest_store_type\"\nFROM \"foodmart\".\"store\"\nGROUP BY \"store_id\"");
+        .planHasSql("SELECT \"store_id\" AS \"latest_id\", "
+            + "MAX(\"store_type\") AS \"latest_store_type\"\n"
+            + "FROM \"foodmart\".\"store\"\n"
+            + "GROUP BY \"store_id\"");
   }
 
   /** Test case for

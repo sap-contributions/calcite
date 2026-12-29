@@ -25,12 +25,15 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+/** Lookup that is backed by a function and a supplier of names.
+ *
+ * @param <T> element type */
 public class SimpleLookup<T> extends IgnoreCaseLookup<T> {
 
-  private final Function<String,T> get;
+  private final Function<String, T> get;
   private final Supplier<Set<String>> getNames;
 
-  public SimpleLookup(Function<String,T> get, Supplier<Set<String>> getNames) {
+  public SimpleLookup(Function<String, T> get, Supplier<Set<String>> getNames) {
     this.get = get;
     this.getNames = getNames;
   }

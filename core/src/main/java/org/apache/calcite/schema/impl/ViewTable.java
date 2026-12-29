@@ -135,9 +135,10 @@ public class ViewTable
     try {
       final RelRoot root = context.expandView(rowType, queryString, schemaPath, viewPath);
       final RelNode rel = RelOptUtil.createCastRel(root.rel, rowType, true);
-      Predicate<RelHint> oldHintFilter = hint -> "PARAMETERS".equals(hint.hintName) || "ANONYMIZE".equals(hint.hintName);
-      Predicate<RelHint> hintFilter =  root.rel instanceof Hintable
-          ? ((Hintable)root.rel).getHints().stream()
+      Predicate<RelHint> oldHintFilter = hint ->
+          "PARAMETERS".equals(hint.hintName) || "ANONYMIZE".equals(hint.hintName);
+      Predicate<RelHint> hintFilter = root.rel instanceof Hintable
+          ? ((Hintable) root.rel).getHints().stream()
             .filter(hint -> hint.hintName.equals(PROPAGATE_HINTS))
             .findAny()
             .map(it -> new HashSet<>(it.listOptions))
@@ -154,8 +155,8 @@ public class ViewTable
                   table.unwrap(TranslatableTable.class);
               if (translatableTable != null) {
                 RelNode result = translatableTable.toRel(context, table);
-                if ( result instanceof Hintable) {
-                  result = ((Hintable)result).attachHints(scan.getHints().stream()
+                if (result instanceof Hintable) {
+                  result = ((Hintable) result).attachHints(scan.getHints().stream()
                       .filter(hintFilter)
                       .collect(Collectors.toList()));
                 }

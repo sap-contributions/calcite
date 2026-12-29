@@ -204,8 +204,11 @@ public class RelFieldTrimmer implements ReflectiveVisitor {
       final ImmutableBitSet fieldsUsed,
       Set<RelDataTypeField> extraFields) {
 
-    if ( withinCountStarAggregation && rel instanceof Aggregate && RelOptUtil.hasCalcViewHint(rel)) {
-      return new TrimResult(input,Mappings.createIdentity(input.getRowType().getFieldCount()));
+    if (withinCountStarAggregation
+        && rel instanceof Aggregate
+        && RelOptUtil.hasCalcViewHint(rel)) {
+      return new TrimResult(input,
+          Mappings.createIdentity(input.getRowType().getFieldCount()));
     }
     final ImmutableBitSet.Builder fieldsUsedBuilder = fieldsUsed.rebuild();
 
@@ -847,18 +850,20 @@ public class RelFieldTrimmer implements ReflectiveVisitor {
       int markIndex = join.getRowType().getFieldCount() - 1;
       fieldsUsed = fieldsUsed.except(ImmutableBitSet.of(markIndex));
     }
-    if ( withinDistinctAggregation) {
+    if (withinDistinctAggregation) {
       final int leftFieldCount = join.getLeft().getRowType().getFieldCount();
       if (join.getJoinType() == JoinRelType.LEFT) {
         if (fieldsUsed.allMatch(i -> i < leftFieldCount)) {
           // only left side is required
-          TrimResult result =  trimChild(join, join.getLeft(), fieldsUsed, extraFields);
+          TrimResult result = trimChild(join, join.getLeft(), fieldsUsed, extraFields);
           Mapping mapping = result.right;
-          Mapping mapping2 = Mappings.create(MappingType.INVERSE_SURJECTION,join.getRowType().getFieldCount(),mapping.getTargetCount());
-          for ( IntPair map : mapping) {
-            mapping2.set(map.source,map.target);
+          Mapping mapping2 =
+              Mappings.create(MappingType.INVERSE_SURJECTION,
+                  join.getRowType().getFieldCount(), mapping.getTargetCount());
+          for (IntPair map : mapping) {
+            mapping2.set(map.source, map.target);
           }
-          return new TrimResult(result.left,mapping2);
+          return new TrimResult(result.left, mapping2);
         }
       }
     }

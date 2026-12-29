@@ -172,7 +172,8 @@ class Dumpers {
     }
   }
 
-  static void dumpGraphviz(VolcanoPlanner planner, PrintWriter pw, Function<RelOptCost, String> costConverter) {
+  static void dumpGraphviz(VolcanoPlanner planner, PrintWriter pw,
+      Function<RelOptCost, String> costConverter) {
     Ordering<RelSet> ordering = Ordering.from(Comparator.comparingInt(o -> o.id));
     Set<RelNode> activeRels = new HashSet<>();
     for (VolcanoRuleCall volcanoRuleCall : planner.ruleCallStack) {
@@ -199,8 +200,8 @@ class Dumpers {
         pw.print(" [label=");
         RelMetadataQuery mq = rel.getCluster().getMetadataQuery();
         RelOptCost cost = planner.getCost(rel, mq);
-        Util.printJavaString(pw,rel.getRelTypeName() + "\n"
-  + costConverter.apply(cost),false);
+        final String label = rel.getRelTypeName() + '\n' + costConverter.apply(cost);
+        Util.printJavaString(pw, label, false);
         pw.println(",tooltip=");
 
         // Note: rel traitset could be different from its subset.traitset

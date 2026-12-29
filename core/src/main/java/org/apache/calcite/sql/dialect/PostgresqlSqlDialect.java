@@ -278,9 +278,9 @@ public class PostgresqlSqlDialect extends SqlDialect {
   @Override public SqlConformance getConformance() {
     SqlConformance conformance = super.getConformance();
     return new SqlDelegatingConformance(conformance) {
-       @Override public boolean isGroupByAlias() {
+      @Override public boolean isGroupByAlias() {
         return true;
       }
-   };
+    };
   }
 }

@@ -53,7 +53,13 @@ import org.apache.calcite.rel.logical.LogicalProject;
 import org.apache.calcite.rel.logical.LogicalSort;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeField;
-import org.apache.calcite.rex.*;
+import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexInputRef;
+import org.apache.calcite.rex.RexLiteral;
+import org.apache.calcite.rex.RexLocalRef;
+import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.rex.RexProgram;
 import org.apache.calcite.sql.JoinConditionType;
 import org.apache.calcite.sql.JoinType;
 import org.apache.calcite.sql.SqlAsofJoin;
@@ -505,7 +511,9 @@ public class RelToSqlConverter extends SqlImplementor
     boolean isUncollect = e.getRight() instanceof Uncollect;
     Result leftResult = visitInput(e, 0);
     if (!isUncollect) {
-      leftResult = leftResult.resetAlias(e.getCorrelVariable(), e.getRowType());
+      leftResult =
+          leftResult.resetAlias(e.getCorrelVariable(),
+              e.getInput(0).getRowType());
     }
     parseCorrelTable(e, leftResult);
     final Result rightResult = visitInput(e, 1);
@@ -816,24 +824,40 @@ public class RelToSqlConverter extends SqlImplementor
       } else if (aggCall.getAggregation() instanceof SqlMinMaxAggFunction) {
         aggCallSqlNode = dialect.rewriteMaxMinExpr(aggCallSqlNode, aggCallRelDataType);
       }
-      isCountStar =  (RelOptUtil.hasCalcViewHint(e) && selectList.isEmpty() && aggCall.getAggregation().getKind() == SqlKind.COUNT);
+      isCountStar =
+          RelOptUtil.hasCalcViewHint(e)
+              && selectList.isEmpty()
+              && aggCall.getAggregation().getKind() == SqlKind.COUNT;
       addSelect(selectList, aggCallSqlNode, e.getRowType());
     }
     if (isCountStar) {
       SqlSelect oldSelect = builder.select;
       boolean isStar = false;
-      if (oldSelect.getSelectList().size() == 1 && oldSelect.getSelectList().get(0) instanceof SqlIdentifier) {
+      if (oldSelect.getSelectList().size() == 1
+          && oldSelect.getSelectList().get(0) instanceof SqlIdentifier) {
         isStar = ((SqlIdentifier) oldSelect.getSelectList().get(0)).isStar();
       }
 
       if (!isStar) {
-        SqlNode newNode =  oldSelect.clone(oldSelect.getParserPosition());
-        if ( oldSelect.getWhere() != null) builder.setWhere(null);
-        if ( oldSelect.getHaving() != null) builder.setHaving(null);
-        if ( oldSelect.getGroup() != null) builder.setGroupBy(null);
-        if ( oldSelect.getFetch() != null) builder.setFetch(null);
-        if ( oldSelect.getOffset() != null) builder.setOffset(null);
-        if ( oldSelect.getOrderList() != null) builder.setOrderBy(null);
+        SqlNode newNode = oldSelect.clone(oldSelect.getParserPosition());
+        if (oldSelect.getWhere() != null) {
+          builder.setWhere(null);
+        }
+        if (oldSelect.getHaving() != null) {
+          builder.setHaving(null);
+        }
+        if (oldSelect.getGroup() != null) {
+          builder.setGroupBy(null);
+        }
+        if (oldSelect.getFetch() != null) {
+          builder.setFetch(null);
+        }
+        if (oldSelect.getOffset() != null) {
+          builder.setOffset(null);
+        }
+        if (oldSelect.getOrderList() != null) {
+          builder.setOrderBy(null);
+        }
         builder.setFrom(newNode);
       }
     }

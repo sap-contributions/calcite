@@ -22,6 +22,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
+/** Enumerable that skips elements whose join key is null or contains a null.
+ *
+ * @param <T> element type
+ * @param <K> key type */
 public class MergeJoinNotNullEnumerable<T, K> extends AbstractEnumerable<T> {
   private final Enumerable<T> enumerable;
   private final Function1<T, K> keySelector;
@@ -32,7 +36,8 @@ public class MergeJoinNotNullEnumerable<T, K> extends AbstractEnumerable<T> {
     this.keySelector = keySelector;
   }
 
-  public static <T, K> MergeJoinNotNullEnumerable<T, K> create(Enumerable<T> enumerable, Function1<T, K> keySelector) {
+  public static <T, K> MergeJoinNotNullEnumerable<T, K> create(
+      Enumerable<T> enumerable, Function1<T, K> keySelector) {
     return new MergeJoinNotNullEnumerable<>(enumerable, keySelector);
   }
 
@@ -52,7 +57,7 @@ public class MergeJoinNotNullEnumerable<T, K> extends AbstractEnumerable<T> {
           K key = keySelector.apply(enumerator.current());
           if (key != null) {
             if (key instanceof Object[]) {
-              if(Arrays.stream((Object[]) key).noneMatch(Objects::isNull)) {
+              if (Arrays.stream((Object[]) key).noneMatch(Objects::isNull)) {
                 break;
               }
             } else if (key instanceof List) {

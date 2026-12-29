@@ -90,10 +90,11 @@ public class EnumerableBatchNestedLoopJoinRule
     return (joinType == JoinRelType.INNER
         || joinType == JoinRelType.LEFT
         || joinType == JoinRelType.ANTI
-        || joinType == JoinRelType.SEMI )
+        || joinType == JoinRelType.SEMI)
            && !allLeafsMatch(join, new HasSingleJdbcSource());
   }
 
+  /** Predicate that checks that all leaves have the same JDBC convention. */
   private static class HasSingleJdbcSource implements Predicate<RelNode> {
     private JdbcConvention convention = null;
     @Override public boolean test(RelNode node) {
@@ -114,17 +115,17 @@ public class EnumerableBatchNestedLoopJoinRule
   }
 
   private boolean allLeafsMatch(RelNode node, HasSingleJdbcSource predicate) {
-      List<RelNode> inputs = node.getInputs();
-      if ( inputs.isEmpty()) {
-        return predicate.test(node);
-      } else {
-        for ( RelNode input : inputs) {
-          if ( !allLeafsMatch(input.stripped(), predicate)) {
-            return false;
-          }
+    List<RelNode> inputs = node.getInputs();
+    if (inputs.isEmpty()) {
+      return predicate.test(node);
+    } else {
+      for (RelNode input : inputs) {
+        if (!allLeafsMatch(input.stripped(), predicate)) {
+          return false;
         }
       }
-      return true;
+    }
+    return true;
   }
 
   @Override public void onMatch(RelOptRuleCall call) {
@@ -141,7 +142,7 @@ public class EnumerableBatchNestedLoopJoinRule
     com.google.common.base.Supplier<RexNode> corrVarSupplier = () -> {
       CorrelationId correlationId = cluster.createCorrel();
       correlationIds.add(correlationId);
-      return rexBuilder.makeCorrel(leftRowType,correlationId);
+      return rexBuilder.makeCorrel(leftRowType, correlationId);
     };
     final RexNode corrVar0 = corrVarSupplier.get();
 
@@ -163,7 +164,7 @@ public class EnumerableBatchNestedLoopJoinRule
     final List<RexNode> conditionList = new ArrayList<>();
     conditionList.add(condition);
 
-    if ( requiredColumns.cardinality() > 2) {
+    if (requiredColumns.cardinality() > 2) {
       batchSize = batchSize * 2 / requiredColumns.cardinality();
     }
     // Add batchSize-1 other conditions

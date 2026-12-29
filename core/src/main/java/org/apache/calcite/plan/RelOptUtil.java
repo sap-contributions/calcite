@@ -900,7 +900,9 @@ public abstract class RelOptUtil {
     for (RelNode input : rel.getInputs()) {
       input = input.stripped();
       if (input instanceof TableScan) {
-        hasCalcViewHint = ((TableScan) input).getHints().stream().anyMatch(it -> it.hintName.equals(Hints.CALCULATION_VIEW));
+        hasCalcViewHint =
+            ((TableScan) input).getHints().stream()
+                .anyMatch(it -> it.hintName.equals(Hints.CALCULATION_VIEW));
       } else {
         hasCalcViewHint = hasCalcViewHint(input);
       }

@@ -1486,7 +1486,7 @@ public abstract class EnumerableDefaults {
     }
   }
 
-   private static <TInner, TKey> Function1<TInner, TKey> countingKeySelector(
+  private static <TInner, TKey> Function1<TInner, TKey> countingKeySelector(
       Function1<TInner, TKey> keySelector) {
     return new Function1<TInner, TKey>() {
       private long rowCount;

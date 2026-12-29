@@ -16,10 +16,6 @@
  */
 package org.apache.calcite.adapter.jdbc;
 
-import com.google.common.base.Suppliers;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.function.Supplier;
 import org.apache.calcite.avatica.AvaticaUtils;
 import org.apache.calcite.avatica.MetaImpl;
 import org.apache.calcite.avatica.SqlType;
@@ -49,6 +45,7 @@ import org.apache.calcite.util.LazyReference;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.Util;
 
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Ordering;
 
@@ -61,6 +58,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -69,6 +67,7 @@ import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -259,6 +258,10 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
 
   private Stream<MetaImpl.MetaTable> getMetaTableStream(String tableNamePattern) {
     final Pair<@Nullable String, @Nullable String> catalogSchema = getCatalogSchema();
+    // Resolve the table types before borrowing a connection. The first call
+    // needs a connection of its own, and borrowing a second connection while
+    // holding one can exhaust a small pool and deadlock.
+    final String[] types = tableTypes.get();
     final Stream<MetaImpl.MetaTable> tableDefs;
     Connection connection = null;
     ResultSet resultSet = null;
@@ -266,7 +269,7 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
       connection = dataSource.getConnection();
       final DatabaseMetaData metaData = connection.getMetaData();
       resultSet =
-          metaData.getTables(catalogSchema.left, catalogSchema.right, tableNamePattern, tableTypes.get());
+          metaData.getTables(catalogSchema.left, catalogSchema.right, tableNamePattern, types);
       tableDefs = asStream(connection, resultSet)
           .map(JdbcSchema::metaDataMapper);
     } catch (SQLException e) {
@@ -413,7 +416,9 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
       case NUMERIC:
         precision = resultSet.getInt(7); // SIZE
         scale = resultSet.getInt(9); // SCALE
-        if ( precision == 0 ) precision = 19;
+        if (precision == 0) {
+          precision = 19;
+        }
         break;
       default:
         precision = resultSet.getInt(7); // SIZE
@@ -447,7 +452,7 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
               typeString.substring(0, typeString.length() - " ARRAY".length());
           component = parseTypeString(typeFactory, remaining);
         } else if (typeString.startsWith("_")) {
-          typeString = typeString.substring(1).toUpperCase();
+          typeString = typeString.substring(1).toUpperCase(Locale.ROOT);
           switch (typeString) {
           case "TEXT":
             typeString = "VARCHAR";
@@ -539,20 +544,21 @@ public class JdbcSchema extends JdbcBaseSchema implements Schema, Wrapper {
   }
 
   private String[] tableTypes() {
-      try ( Connection con = dataSource.getConnection()) {
-          ArrayList<String> tableTypes = new ArrayList<>();
-          try ( ResultSet rs = con.getMetaData().getTableTypes()) {
-              while (rs.next()) {
-                  String type = rs.getString(1);
-                  if ( !(type.toUpperCase().contains("INDEX") || type.toUpperCase().contains("SEQUENCE"))) {
-                      tableTypes.add(rs.getString(1));
-                  }
-              }
+    try (Connection con = dataSource.getConnection()) {
+      final List<String> tableTypes = new ArrayList<>();
+      try (ResultSet rs = con.getMetaData().getTableTypes()) {
+        while (rs.next()) {
+          final String type = rs.getString(1);
+          final String upperType = type.toUpperCase(Locale.ROOT);
+          if (!upperType.contains("INDEX") && !upperType.contains("SEQUENCE")) {
+            tableTypes.add(type);
           }
-          return tableTypes.toArray(new String[0]);
-      } catch ( SQLException exc ) {
-          return null;
+        }
       }
+      return tableTypes.toArray(new String[0]);
+    } catch (SQLException exc) {
+      return null;
+    }
   }
 
   private static void close(

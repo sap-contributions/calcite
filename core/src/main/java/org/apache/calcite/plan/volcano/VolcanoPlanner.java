@@ -890,7 +890,7 @@ public class VolcanoPlanner extends AbstractRelOptPlanner {
   public String toDot() {
     StringWriter sw = new StringWriter();
     PrintWriter pw = new PrintWriter(sw);
-    Dumpers.dumpGraphviz(this, pw,it -> it.toString());
+    Dumpers.dumpGraphviz(this, pw, it -> it.toString());
     pw.flush();
     return sw.toString();
   }

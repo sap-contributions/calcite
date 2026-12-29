@@ -220,7 +220,9 @@ public enum JavaRowFormat {
                 Expressions.newArrayInit(
                     Comparable.class,
                     expressions.stream()
-                        .map(it -> it.type == Object.class ? Expressions.convert_(it,Comparable.class) : it)
+                        .map(it -> it.type == Object.class
+                            ? Expressions.convert_(it, Comparable.class)
+                            : it)
                         .collect(Collectors.toList()))),
             List.class);
       }

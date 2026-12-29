@@ -905,7 +905,7 @@ public class RexUtil {
       RexVisitor<Void> visitor =
           new RexVisitorImpl<Void>(true) {
             @Override public Void visitInputRef(RexInputRef inputRef) {
-              if (inputRef.index ==inputRefIndex) {
+              if (inputRef.index == inputRefIndex) {
                 throw new Util.FoundOne(inputRef);
               }
               return null;

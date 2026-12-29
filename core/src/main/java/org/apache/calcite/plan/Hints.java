@@ -16,10 +16,11 @@
  */
 package org.apache.calcite.plan;
 
+/** Names of table hints used by SAP extensions. */
 public class Hints {
-  private Hints() {
-
-  }
   public static final String CALCULATION_VIEW = "CALCULATIONVIEW";
   public static final String PROPAGATE_HINTS = "PROPAGATE_HINTS";
+
+  private Hints() {
+  }
 }
