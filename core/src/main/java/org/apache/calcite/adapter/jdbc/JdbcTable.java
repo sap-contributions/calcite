@@ -35,6 +35,7 @@ import org.apache.calcite.rel.core.TableModify.Operation;
 import org.apache.calcite.rel.logical.LogicalTableModify;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
+import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.rel.type.RelProtoDataType;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.runtime.ResultSetEnumerable;
@@ -42,6 +43,7 @@ import org.apache.calcite.schema.ModifiableTable;
 import org.apache.calcite.schema.ScannableTable;
 import org.apache.calcite.schema.Schema;
 import org.apache.calcite.schema.SchemaPlus;
+import org.apache.calcite.schema.Statistic;
 import org.apache.calcite.schema.TranslatableTable;
 import org.apache.calcite.schema.impl.AbstractTableQueryable;
 import org.apache.calcite.sql.SqlIdentifier;
@@ -50,18 +52,28 @@ import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlWriterConfig;
 import org.apache.calcite.sql.parser.SqlParserPos;
 import org.apache.calcite.sql.pretty.SqlPrettyWriter;
+import org.apache.calcite.sql.type.SqlTypeFactoryImpl;
 import org.apache.calcite.sql.util.SqlString;
+import org.apache.calcite.util.ImmutableBitSet;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.Util;
 
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 import static java.util.Objects.requireNonNull;
@@ -78,6 +90,8 @@ import static java.util.Objects.requireNonNull;
  */
 public class JdbcTable extends AbstractQueryableTable
     implements TranslatableTable, ScannableTable, ModifiableTable {
+  private static final Logger LOGGER = LoggerFactory.getLogger(JdbcTable.class);
+
   @SuppressWarnings("methodref.receiver.bound.invalid")
   private final Supplier<RelProtoDataType> protoRowTypeSupplier =
       Suppliers.memoize(this::supplyProto);
@@ -86,6 +100,11 @@ public class JdbcTable extends AbstractQueryableTable
   public final String jdbcSchemaName;
   public final String jdbcTableName;
   public final Schema.TableType jdbcTableType;
+
+  /** Statistic of this table. The object itself is cheap; the row count and
+   * keys are only fetched from the database the first time they are
+   * requested, and then cached. */
+  private final Statistic statistic = new LazyStatistic();
 
   JdbcTable(JdbcSchema jdbcSchema, String jdbcCatalogName,
       String jdbcSchemaName, String jdbcTableName,
@@ -131,6 +150,102 @@ public class JdbcTable extends AbstractQueryableTable
           "Exception while reading definition of table '" + jdbcTableName
               + "'", e);
     }
+  }
+
+  @Override public Statistic getStatistic() {
+    return statistic;
+  }
+
+  /** Statistic that queries the JDBC data source on demand.
+   *
+   * <p>Each property is computed at most once, on first access. If the
+   * database cannot provide a value (for example, a query fails), the
+   * property is reported as unknown ({@code null} or empty). */
+  private class LazyStatistic implements Statistic {
+    @SuppressWarnings("methodref.receiver.bound.invalid")
+    private final Supplier<@Nullable Double> rowCount =
+        Suppliers.memoize(JdbcTable.this::fetchRowCount);
+    @SuppressWarnings("methodref.receiver.bound.invalid")
+    private final Supplier<List<ImmutableBitSet>> keys =
+        Suppliers.memoize(JdbcTable.this::fetchKeys);
+
+    @Override public @Nullable Double getRowCount() {
+      return rowCount.get();
+    }
+
+    @Override public @Nullable List<ImmutableBitSet> getKeys() {
+      final List<ImmutableBitSet> keys = this.keys.get();
+      return keys.isEmpty() ? null : keys;
+    }
+
+    @Override public boolean isKey(ImmutableBitSet columns) {
+      for (ImmutableBitSet key : keys.get()) {
+        if (columns.contains(key)) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  /** Returns the number of rows, using {@code SELECT COUNT(*)}, or null if it
+   * cannot be determined. */
+  private @Nullable Double fetchRowCount() {
+    final String sql = "SELECT COUNT(*) FROM "
+        + tableName().toSqlString(jdbcSchema.dialect).getSql();
+    try (Connection connection = jdbcSchema.getDataSource().getConnection();
+         Statement statement = connection.createStatement();
+         ResultSet resultSet = statement.executeQuery(sql)) {
+      return resultSet.next() ? (double) resultSet.getLong(1) : null;
+    } catch (SQLException | RuntimeException e) {
+      LOGGER.warn("Unable to determine row count of table '{}'", jdbcTableName, e);
+      return null;
+    }
+  }
+
+  /** Reads the primary key of the table from JDBC metadata. Returns an empty
+   * list if the table has no primary key or it cannot be read. */
+  private List<ImmutableBitSet> fetchKeys() {
+    try {
+      // Resolve the row type before borrowing a connection: it may need a
+      // connection of its own, and nested borrows can exhaust a small pool.
+      final List<String> fieldNames =
+          getRowType(new SqlTypeFactoryImpl(RelDataTypeSystem.DEFAULT))
+              .getFieldNames();
+      try (Connection connection = jdbcSchema.getDataSource().getConnection()) {
+        return readPrimaryKey(connection.getMetaData(), fieldNames);
+      }
+    } catch (SQLException | RuntimeException e) {
+      LOGGER.warn("Unable to determine keys of table '{}'", jdbcTableName, e);
+      return ImmutableList.of();
+    }
+  }
+
+  /** Maps the primary key columns reported by the database to field
+   * ordinals. */
+  private List<ImmutableBitSet> readPrimaryKey(DatabaseMetaData metaData,
+      List<String> fieldNames) throws SQLException {
+    // Sorted by KEY_SEQ, to be robust against driver ordering.
+    final TreeMap<Short, String> pkColumns = new TreeMap<>();
+    try (ResultSet rs =
+             metaData.getPrimaryKeys(jdbcCatalogName, jdbcSchemaName,
+                 jdbcTableName)) {
+      while (rs.next()) {
+        pkColumns.put(rs.getShort("KEY_SEQ"), rs.getString("COLUMN_NAME"));
+      }
+    }
+    if (pkColumns.isEmpty()) {
+      return ImmutableList.of();
+    }
+    final ImmutableBitSet.Builder builder = ImmutableBitSet.builder();
+    for (String column : pkColumns.values()) {
+      final int ordinal = fieldNames.indexOf(column);
+      if (ordinal < 0) {
+        return ImmutableList.of();
+      }
+      builder.set(ordinal);
+    }
+    return ImmutableList.of(builder.build());
   }
 
   private List<Pair<ColumnMetaData.Rep, Integer>> fieldClasses(
